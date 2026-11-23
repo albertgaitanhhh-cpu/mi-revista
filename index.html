@@ -13,6 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Mi Revista">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<script>try{ if(localStorage.getItem("revista-lock")) document.documentElement.classList.add("locked"); }catch(e){}</script>
 <style>
 :root{
   --bg:#f6f1e7; --paper:#fffdf8; --ink:#231f1a; --muted:#7a6f62; --line:#e4dccb;
@@ -199,6 +200,24 @@ textarea{min-height:130px;resize:vertical}
   #lb-bar{gap:4px;padding:5px 6px;top:calc(8px + env(safe-area-inset-top))}
   #lb-bar button{width:36px;height:36px}
 }
+/* ---------- bloqueo ---------- */
+html.locked body>*:not(#lock){visibility:hidden}
+#lock{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;border:0;border-radius:0;background:var(--bg);color:var(--ink);padding:0}
+#lock[open]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:24px;overflow:auto}
+#lock::backdrop{background:var(--bg)}
+#lock-body{width:100%;display:flex;flex-direction:column;align-items:center}
+.pad{width:min(78vw,300px);aspect-ratio:1;touch-action:none;user-select:none;-webkit-user-select:none;margin:8px auto;cursor:pointer}
+.pad svg{width:100%;height:100%;display:block}
+.pad .ring{fill:none;stroke:var(--line);stroke-width:2}
+.pad .dot{fill:var(--muted);transition:fill .1s}
+.pad .dot.on{fill:var(--accent)}
+.pad .pl,.pad .live{fill:none;stroke:var(--accent);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;opacity:.75}
+.pad.bad .dot.on{fill:var(--danger)}
+.pad.bad .pl{stroke:var(--danger)}
+.secret-in{width:min(80vw,280px);text-align:center;font-size:1.4rem!important;letter-spacing:.3em;padding:12px;margin:10px 0;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:inherit}
+.lock-err{color:var(--danger);min-height:1.5em;font-size:.95rem;margin-top:4px}
+.ls-opts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.ls-warn{font-size:.85rem;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px}
 </style>
 </head>
 <body>
@@ -212,6 +231,7 @@ textarea{min-height:130px;resize:vertical}
     <button class="btn" id="b-random" title="Sorpréndeme: algo pendiente al azar" aria-label="Sorpréndeme"><span>🎲</span><span class="lbl"> Sorpréndeme</span></button>
     <button class="btn" id="b-export" title="Exportar copia" aria-label="Exportar"><span>⬇</span><span class="lbl"> Exportar</span></button>
     <button class="btn" id="b-import" title="Importar copia" aria-label="Importar"><span>⬆</span><span class="lbl"> Importar</span></button>
+    <button class="btn" id="b-lock" title="Bloqueo de la app" aria-label="Bloqueo"><span>🔒</span><span class="lbl"> Bloqueo</span></button>
     <button class="btn" id="b-theme" title="Cambiar tema">🌓</button>
   </div>
   <input type="file" id="file-import" accept="application/json,.json" hidden>
@@ -294,6 +314,20 @@ textarea{min-height:130px;resize:vertical}
   </div>
   <div id="lb-cap"></div>
 </dialog>
+
+<!-- Pantalla de bloqueo -->
+<dialog id="lock" aria-label="App bloqueada">
+  <div style="font-size:2.6rem">🔒</div>
+  <h2 class="serif" style="margin:0">Mi Revista</h2>
+  <p id="lock-sub" style="margin:0 0 6px;color:var(--muted)"></p>
+  <div id="lock-body"></div>
+</dialog>
+<!-- Ajustes del bloqueo -->
+<dialog id="d-lockset"><div class="dlg" style="width:100%">
+  <h2 id="ls-title"></h2>
+  <div id="ls-body"></div>
+  <div class="foot"><button class="btn" id="ls-close">Cerrar</button></div>
+</div></dialog>
 
 <div id="scrim"></div>
 <button type="button" id="fab" class="btn primary" aria-label="Nueva entrada" title="Nueva entrada">＋</button>
@@ -393,7 +427,9 @@ function render(){
     <button class="cat" data-act="random">🎲 Sorpréndeme</button>
     <button class="cat" data-act="export">⬇ Exportar copia</button>
     <button class="cat" data-act="import">⬆ Importar copia</button>
-    <button class="cat" data-act="theme">🌓 Cambiar tema</button></div>`;
+    <button class="cat" data-act="theme">🌓 Cambiar tema</button>
+    ${lockEnabled()?'<button class="cat" data-act="locknow">🔒 Bloquear ahora</button>':''}
+    <button class="cat" data-act="lock">🔒 Bloqueo de la app</button></div>`;
   $('#side').innerHTML = h;
 
   // filtros
@@ -840,7 +876,7 @@ $('#b-search').onclick = ()=>{
   if(on) $('#q').focus(); else { $('#q').value=''; state.q=''; render(); }
 };
 $('#side').addEventListener('click', e=>{
-  const a = e.target.closest('[data-act]'); if(a){ closeMenu(); return $('#b-'+a.dataset.act).click(); }
+  const a = e.target.closest('[data-act]'); if(a){ closeMenu(); if(a.dataset.act==='locknow') return showLock(false); return $('#b-'+a.dataset.act).click(); }
   if(e.target.closest('#b-newcat')){ closeMenu(); return openCat(); }
   const ed = e.target.closest('[data-edit-cat]'); if(ed){ e.stopPropagation(); closeMenu(); return openCat(ed.dataset.editCat); }
   const b = e.target.closest('[data-cat]'); if(b){ state.cat=b.dataset.cat; render(); closeMenu(); scrollTo(0,0); }
@@ -851,7 +887,210 @@ $('#filters').addEventListener('click', e=>{
 $('#grid').addEventListener('click', e=>{
   const c=e.target.closest('[data-open]'); if(c) openView(c.dataset.open);
 });
-document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click', e=>{ if(e.target===d && d.id!=='d-entry') d.close(); }));
+document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click', e=>{ if(e.target===d && !['d-entry','lock','d-lockset'].includes(d.id)) d.close(); }));
+
+/* ---------- bloqueo con patrón / PIN / contraseña ---------- */
+const LOCK_KEY = 'revista-lock', FAIL_KEY = 'revista-lock-fail', GRACE_MS = 30000;
+const LOCK_NAMES = {pattern:'patrón', pin:'PIN', pass:'contraseña'};
+function getCfg(){ try{ return JSON.parse(localStorage.getItem(LOCK_KEY)||'null'); }catch{ return null; } }
+function lockEnabled(){ return !!getCfg(); }
+const b64e = u8 => btoa(String.fromCharCode(...u8));
+const b64d = t => Uint8Array.from(atob(t), c=>c.charCodeAt(0));
+async function hashSecret(secret, saltB64){
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({name:'PBKDF2', hash:'SHA-256', salt:b64d(saltB64), iterations:200000}, key, 256);
+  return b64e(new Uint8Array(bits));
+}
+async function verifySecret(cfg, secret){ return (await hashSecret(secret, cfg.salt)) === cfg.hash; }
+function getFail(){ try{ return JSON.parse(localStorage.getItem(FAIL_KEY)||'{"n":0,"until":0}'); }catch{ return {n:0,until:0}; } }
+function registerFail(){
+  const f = getFail(); f.n++;
+  if(f.n%5===0) f.until = Date.now() + Math.min(600, 30*2**(f.n/5-1))*1000;   // 5 fallos: 30 s, luego 60 s, 120 s… (máx. 10 min)
+  try{ localStorage.setItem(FAIL_KEY, JSON.stringify(f)); }catch{}
+}
+function resetFail(){ try{ localStorage.removeItem(FAIL_KEY); }catch{} }
+
+/* panel de patrón: 9 puntos */
+function makePad(onDone, onStart){
+  const el = document.createElement('div'); el.className = 'pad';
+  let dotsSvg = '';
+  for(let i=0;i<9;i++){ const cx=50+100*(i%3), cy=50+100*Math.floor(i/3); dotsSvg += `<circle class="ring" cx="${cx}" cy="${cy}" r="30"/><circle class="dot" cx="${cx}" cy="${cy}" r="12"/>`; }
+  el.innerHTML = `<svg viewBox="0 0 300 300" aria-hidden="true"><polyline class="pl" points=""/><line class="live" x1="0" y1="0" x2="0" y2="0" visibility="hidden"/>${dotsSvg}</svg>`;
+  const svg = el.querySelector('svg'), pl = el.querySelector('.pl'), live = el.querySelector('.live'), dots = [...el.querySelectorAll('.dot')];
+  const ctr = i => ({x:50+100*(i%3), y:50+100*Math.floor(i/3)});
+  let path = [], down = false, off = false, timer = null;
+  const toSvg = e => { const r = svg.getBoundingClientRect(); return {x:(e.clientX-r.left)*300/r.width, y:(e.clientY-r.top)*300/r.height}; };
+  const hit = p => { for(let i=0;i<9;i++){ const c=ctr(i); if(Math.hypot(p.x-c.x, p.y-c.y) < 38) return i; } return -1; };
+  const redraw = () => {
+    pl.setAttribute('points', path.map(i=>{ const c=ctr(i); return c.x+','+c.y; }).join(' '));
+    dots.forEach((d,i)=>d.classList.toggle('on', path.includes(i)));
+  };
+  const add = i => {
+    if(path.includes(i)) return;
+    if(path.length){                       // si pasas por encima de un punto intermedio, también cuenta (como en Android)
+      const a = path[path.length-1], dr = Math.floor(i/3)-Math.floor(a/3), dc = (i%3)-(a%3);
+      if(Math.abs(dr)%2===0 && Math.abs(dc)%2===0){
+        const m = (Math.floor(a/3)+dr/2)*3 + (a%3)+dc/2;
+        if(!path.includes(m)) path.push(m);
+      }
+    }
+    path.push(i); redraw();
+  };
+  el.addEventListener('pointerdown', e=>{
+    if(off) return; e.preventDefault(); clearTimeout(timer);
+    el.classList.remove('bad'); path = []; down = true; if(onStart) onStart();
+    try{ el.setPointerCapture(e.pointerId); }catch{}
+    const i = hit(toSvg(e)); if(i>=0) add(i); redraw();
+  });
+  el.addEventListener('pointermove', e=>{
+    if(!down) return;
+    const p = toSvg(e), i = hit(p); if(i>=0) add(i);
+    if(path.length){ const c = ctr(path[path.length-1]); live.setAttribute('x1',c.x); live.setAttribute('y1',c.y); live.setAttribute('x2',p.x); live.setAttribute('y2',p.y); live.removeAttribute('visibility'); }
+  });
+  const end = () => { if(!down) return; down = false; live.setAttribute('visibility','hidden'); if(path.length) onDone(path.join('-')); };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  const api = {
+    el,
+    reset(){ path=[]; redraw(); el.classList.remove('bad'); },
+    flash(){ el.classList.add('bad'); clearTimeout(timer); timer = setTimeout(()=>api.reset(), 700); },
+    disable(b){ off = b; el.style.opacity = b ? .4 : 1; }
+  };
+  return api;
+}
+
+/* entrada del secreto: patrón, PIN o contraseña */
+function secretUI(host, type, onSubmit, opts={}){
+  host.innerHTML = '';
+  const err = document.createElement('div'); err.className = 'lock-err'; err.setAttribute('role','alert');
+  const ui = {disabled:false, say:m=>{ err.textContent = m; }};
+  if(type==='pattern'){
+    const pad = makePad(secret=>{
+      if(secret.split('-').length < 4){ ui.say('Une al menos 4 puntos'); pad.flash(); return; }
+      ui.say(''); onSubmit(secret);
+    }, ()=>ui.say(''));
+    host.append(pad.el, err);
+    ui.error = m => { ui.say(m); pad.flash(); };
+    ui.disable = b => { ui.disabled = b; pad.disable(b); };
+    ui.focus = () => {};
+  }else{
+    const inp = document.createElement('input');
+    inp.type = 'password'; inp.className = 'secret-in'; inp.autocomplete = 'off'; inp.spellcheck = false;
+    inp.setAttribute('autocapitalize','off'); inp.setAttribute('aria-label', type==='pin' ? 'PIN' : 'Contraseña');
+    if(type==='pin'){ inp.inputMode = 'numeric'; inp.setAttribute('pattern','[0-9]*'); inp.placeholder = 'PIN'; inp.addEventListener('input', ()=>{ inp.value = inp.value.replace(/\D/g,''); }); }
+    else inp.placeholder = 'Contraseña';
+    inp.addEventListener('input', ()=>{ if(!ui.disabled) ui.say(''); });
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn primary'; btn.textContent = opts.label || 'Continuar';
+    const go = () => { if(inp.value.length < 4){ ui.say('Mínimo 4 caracteres'); return; } ui.say(''); const v = inp.value; inp.value = ''; onSubmit(v); };
+    btn.onclick = go; inp.addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
+    host.append(inp, btn, err);
+    ui.error = m => { ui.say(m); inp.value = ''; inp.focus(); };
+    ui.disable = b => { ui.disabled = b; inp.disabled = b; btn.disabled = b; };
+    ui.focus = () => inp.focus();
+  }
+  return ui;
+}
+
+/* pantalla de bloqueo */
+let locked = false, softLock = false, hiddenAt = 0, lockUI = null, lockTimer = null;
+function showLock(soft){
+  const cfg = getCfg(); if(!cfg) return;
+  locked = true; softLock = !!soft;
+  document.documentElement.classList.add('locked');
+  $('#lock-sub').textContent = {pattern:'Dibuja tu patrón para entrar', pin:'Escribe tu PIN', pass:'Escribe tu contraseña'}[cfg.type] || '';
+  lockUI = secretUI($('#lock-body'), cfg.type, async secret=>{
+    if(Date.now() < getFail().until) return;
+    let ok = false; try{ ok = await verifySecret(cfg, secret); }catch{}
+    if(ok){ resetFail(); hideLock(); }
+    else { registerFail(); lockUI.error('Incorrecto'); tickLockout(); }
+  }, {label:'Desbloquear'});
+  if(!$('#lock').open) $('#lock').showModal();
+  tickLockout();
+  if(cfg.type!=='pattern') setTimeout(()=>lockUI && lockUI.focus(), 60);
+}
+function tickLockout(){
+  clearInterval(lockTimer);
+  const upd = () => {
+    if(!lockUI) return false;
+    const left = Math.ceil((getFail().until - Date.now())/1000);
+    if(left > 0){ lockUI.disable(true); lockUI.say(`Demasiados intentos. Espera ${left} s`); return true; }
+    if(lockUI.disabled){ lockUI.disable(false); lockUI.say(''); if(getCfg()?.type!=='pattern') lockUI.focus(); }
+    return false;
+  };
+  if(upd()) lockTimer = setInterval(()=>{ if(!upd()) clearInterval(lockTimer); }, 1000);
+}
+function hideLock(){
+  locked = false; softLock = false; clearInterval(lockTimer);
+  document.documentElement.classList.remove('locked');
+  if($('#lock').open) $('#lock').close();
+  $('#lock-body').innerHTML = ''; lockUI = null;
+}
+$('#lock').addEventListener('cancel', e=>e.preventDefault());
+$('#lock').addEventListener('close', ()=>{ if(locked) $('#lock').showModal(); });   // el botón "atrás" no puede saltarse el bloqueo
+document.addEventListener('visibilitychange', ()=>{
+  if(!lockEnabled()) return;
+  if(document.hidden){ if(!locked){ hiddenAt = Date.now(); showLock(true); } }      // se tapa al instante al salir de la app
+  else if(locked && softLock && Date.now()-hiddenAt < GRACE_MS) hideLock();         // si vuelves en menos de 30 s, entra directo
+  else if(locked) softLock = false;                                                 // si tardas más, pide el desbloqueo
+});
+
+/* ajustes del bloqueo */
+function openLockSettings(){
+  if(!(window.crypto && crypto.subtle)) return toast('El bloqueo necesita una conexión segura (HTTPS)');
+  lockStep('menu'); $('#d-lockset').showModal();
+}
+function lockStep(step, ctx={}){
+  const body = $('#ls-body'), title = $('#ls-title'), cfg = getCfg();
+  body.innerHTML = '';
+  if(step==='menu' && !cfg) step = 'choose';
+  if(step==='menu'){
+    title.textContent = '🔒 Bloqueo activado';
+    body.innerHTML = `<p>Tipo actual: <b>${LOCK_NAMES[cfg.type]}</b>. Se pide al abrir la app y cuando la dejas más de 30 segundos.</p>
+      <div class="ls-opts"><button class="btn" data-ls="now">🔒 Bloquear ahora</button><button class="btn" data-ls="change">Cambiar</button><button class="btn danger" data-ls="remove">Quitar bloqueo</button></div>
+      <div class="ls-opts"><button class="btn" data-ls="export">⬇ Exportar copia</button></div>`;
+  }else if(step==='choose'){
+    title.textContent = '🔒 Bloqueo de la app';
+    body.innerHTML = `<p>Elige cómo quieres desbloquear Mi Revista:</p>
+      <div class="ls-opts"><button class="btn" data-ls-type="pattern">✱ Patrón</button><button class="btn" data-ls-type="pin">🔢 PIN</button><button class="btn" data-ls-type="pass">🔤 Contraseña</button></div>
+      <div class="ls-warn">⚠️ <b>Si lo olvidas no hay forma de recuperarlo</b>: tendrías que borrar los datos de la app y perderías tus entradas. Guarda antes una copia con ⬇ Exportar.<br><br>Esto evita que otra persona abra tu revista, pero no cifra lo guardado en el teléfono.</div>
+      <div class="ls-opts"><button class="btn" data-ls="export">⬇ Exportar copia ahora</button></div>`;
+  }else if(step==='verify'){
+    title.textContent = 'Confirma tu bloqueo actual';
+    body.innerHTML = `<p>${{pattern:'Dibuja tu patrón actual', pin:'Escribe tu PIN actual', pass:'Escribe tu contraseña actual'}[cfg.type]}</p><div id="ls-secret"></div>`;
+    const ui = secretUI($('#ls-secret'), cfg.type, async s=>{
+      let ok = false; try{ ok = await verifySecret(cfg, s); }catch{}
+      if(ok) ctx.next(); else ui.error('Incorrecto');
+    });
+    ui.focus();
+  }else if(step==='new1' || step==='new2'){
+    const t = ctx.type, first = step==='new1';
+    title.textContent = first ? `Nuevo ${LOCK_NAMES[t]}` : `Repite tu ${LOCK_NAMES[t]}`;
+    body.innerHTML = `<p>${first ? {pattern:'Dibuja un patrón (mínimo 4 puntos)', pin:'Escribe un PIN (mínimo 4 números)', pass:'Escribe una contraseña (mínimo 4 caracteres)'}[t] : 'Para confirmar, hazlo otra vez.'}</p><div id="ls-secret"></div>`;
+    const ui = secretUI($('#ls-secret'), t, async s=>{
+      if(first) return lockStep('new2', {type:t, first:s});
+      if(s !== ctx.first) return lockStep('new1', {type:t, msg:'No coincidían. Intenta de nuevo.'});
+      try{
+        const salt = b64e(crypto.getRandomValues(new Uint8Array(16)));
+        const hash = await hashSecret(s, salt);
+        localStorage.setItem(LOCK_KEY, JSON.stringify({v:1, type:t, salt, hash}));
+        resetFail(); toast('Bloqueo activado ✔'); lockStep('menu'); render();
+      }catch{ toast('No pude guardar el bloqueo en este navegador'); }
+    });
+    if(ctx.msg) ui.say(ctx.msg);
+    ui.focus();
+  }
+}
+$('#ls-body').addEventListener('click', e=>{
+  const t = e.target.closest('[data-ls-type]'); if(t) return lockStep('new1', {type:t.dataset.lsType});
+  const b = e.target.closest('[data-ls]'); if(!b) return;
+  const a = b.dataset.ls;
+  if(a==='export') return $('#b-export').click();
+  if(a==='now'){ $('#d-lockset').close(); return showLock(false); }
+  if(a==='change') return lockStep('verify', {next:()=>lockStep('choose')});
+  if(a==='remove') return lockStep('verify', {next:()=>{ try{ localStorage.removeItem(LOCK_KEY); }catch{} resetFail(); toast('Bloqueo quitado'); lockStep('menu'); render(); }});
+});
+$('#ls-close').onclick = ()=>$('#d-lockset').close();
+$('#b-lock').onclick = openLockSettings;
+if(lockEnabled()) showLock(false);
 
 /* ---------- app instalable (PWA) ---------- */
 if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
