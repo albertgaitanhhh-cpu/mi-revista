@@ -216,6 +216,11 @@ html.locked body>*:not(#lock){visibility:hidden}
 .pad.bad .pl{stroke:var(--danger)}
 .secret-in{width:min(80vw,280px);text-align:center;font-size:1.4rem!important;letter-spacing:.3em;padding:12px;margin:10px 0;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:inherit}
 .lock-err{color:var(--danger);min-height:1.5em;font-size:.95rem;margin-top:4px}
+.bk-state{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;display:flex;flex-direction:column;gap:3px}
+.bk-state small{color:var(--muted)}
+.bk-state.ok{border-color:#2e7d32}.bk-state.warn{border-color:#d98a00}.bk-state.bad{border-color:var(--danger)}
+.attn{position:relative}
+.attn::after{content:"";position:absolute;top:4px;right:4px;width:9px;height:9px;border-radius:50%;background:#e53935;border:2px solid var(--bg)}
 .ls-opts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 .ls-warn{font-size:.85rem;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px}
 </style>
@@ -230,6 +235,7 @@ html.locked body>*:not(#lock){visibility:hidden}
     <button class="btn primary" id="b-new"><span>＋</span><span class="lbl"> Nuevo</span></button>
     <button class="btn" id="b-random" title="Sorpréndeme: algo pendiente al azar" aria-label="Sorpréndeme"><span>🎲</span><span class="lbl"> Sorpréndeme</span></button>
     <button class="btn" id="b-export" title="Exportar copia" aria-label="Exportar"><span>⬇</span><span class="lbl"> Exportar</span></button>
+    <button class="btn" id="b-backup" title="Respaldo automático" aria-label="Respaldo"><span>💾</span><span class="lbl"> Respaldo</span></button>
     <button class="btn" id="b-import" title="Importar copia" aria-label="Importar"><span>⬆</span><span class="lbl"> Importar</span></button>
     <button class="btn" id="b-lock" title="Bloqueo de la app" aria-label="Bloqueo"><span>🔒</span><span class="lbl"> Bloqueo</span></button>
     <button class="btn" id="b-theme" title="Cambiar tema">🌓</button>
@@ -288,6 +294,13 @@ html.locked body>*:not(#lock){visibility:hidden}
     <button type="submit" class="btn primary">Guardar</button>
   </div>
 </form></dialog>
+
+<!-- Respaldo -->
+<dialog id="d-backup"><div class="dlg">
+  <h2>💾 Respaldo</h2>
+  <div id="bk-body"></div>
+  <div class="foot"><button class="btn primary" id="bk-close">Cerrar</button></div>
+</div></dialog>
 
 <!-- Importar -->
 <dialog id="d-imp"><div class="dlg">
@@ -349,8 +362,8 @@ const host = u => { try{ return new URL(u).hostname.replace(/^www\./,''); }catch
 /* ---------- base de datos (IndexedDB) ---------- */
 let db;
 const openDB = () => new Promise((res,rej)=>{
-  const r = indexedDB.open('revista-personal',1);
-  r.onupgradeneeded = () => { const d=r.result; d.createObjectStore('entries',{keyPath:'id'}); d.createObjectStore('categories',{keyPath:'id'}); };
+  const r = indexedDB.open('revista-personal',2);
+  r.onupgradeneeded = () => { const d=r.result, n=d.objectStoreNames; if(!n.contains('entries')) d.createObjectStore('entries',{keyPath:'id'}); if(!n.contains('categories')) d.createObjectStore('categories',{keyPath:'id'}); if(!n.contains('meta')) d.createObjectStore('meta'); };
   r.onsuccess = () => res(r.result);
   r.onerror = () => rej(r.error);
 });
@@ -361,9 +374,9 @@ const run = (store, mode, fn) => new Promise((res,rej)=>{
   t.onerror = t.onabort = () => rej(t.error);
 });
 const dbAll   = s => run(s,'readonly', st=>st.getAll());
-const dbPut   = (s,o) => run(s,'readwrite', st=>st.put(o));
-const dbDel   = (s,id) => run(s,'readwrite', st=>st.delete(id));
-const dbClear = s => run(s,'readwrite', st=>st.clear());
+const dbPut   = (s,o) => run(s,'readwrite', st=>st.put(o)).then(r=>{ noteChange(); return r; });
+const dbDel   = (s,id) => run(s,'readwrite', st=>st.delete(id)).then(r=>{ noteChange(); return r; });
+const dbClear = s => run(s,'readwrite', st=>st.clear()).then(r=>{ noteChange(); return r; });
 
 /* ---------- estado ---------- */
 const state = { cats:[], entries:[], cat:'all', status:'all', q:'' };
@@ -425,6 +438,7 @@ function render(){
   h += `<button class="cat" id="b-newcat" style="color:var(--muted)">＋ Nueva categoría</button>`;
   h += `<div class="drawer-actions"><h4>Acciones</h4>
     <button class="cat" data-act="random">🎲 Sorpréndeme</button>
+    <button class="cat" data-act="backup">💾 Respaldo automático</button>
     <button class="cat" data-act="export">⬇ Exportar copia</button>
     <button class="cat" data-act="import">⬆ Importar copia</button>
     <button class="cat" data-act="theme">🌓 Cambiar tema</button>
@@ -672,7 +686,7 @@ $('#f-entry').addEventListener('submit', async ev=>{
   editing.tags = $('#f-tags').value.split(',').map(t=>t.trim()).filter(Boolean);
   editing.done = $('#f-done').checked; editing.fav = $('#f-fav').checked;
   editing.updated = Date.now();
-  await dbPut('entries', editing); await load(); render();
+  await dbPut('entries', editing); kickBackupPermission(); await load(); render();
   $('#d-entry').close(); toast('Guardado ✔');
 });
 
@@ -1099,10 +1113,202 @@ if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
   addEventListener('load', ()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
 
+/* ---------- respaldo automático (fuera de los datos del navegador) ---------- */
+const LAST_KEY = 'revista-last-backup', DIRTY_KEY = 'revista-dirty-since';
+const lsGet = k => { try{ return +localStorage.getItem(k) || 0; }catch{ return 0; } };
+const lsSet = (k,v) => { try{ localStorage.setItem(k, String(v)); }catch{} };
+const lsDel = k => { try{ localStorage.removeItem(k); }catch{} };
+const BK = {handle:null, status:'off', err:'', timer:null, chain:Promise.resolve()};
+let booting = true;
+const fsSupported = () => typeof window.showSaveFilePicker === 'function' && typeof window.showOpenFilePicker === 'function';
+const FILE_TYPES = [{description:'Respaldo de Mi Revista', accept:{'application/json':['.json']}}];
+const metaGet = k => run('meta','readonly', st=>st.get(k));
+const metaSet = (k,v) => run('meta','readwrite', st=>st.put(v,k));
+const metaDel = k => run('meta','readwrite', st=>st.delete(k));
+
+function ago(t){
+  const s = Math.max(0, Math.round((Date.now()-t)/1000));
+  if(s < 60) return 'hace un momento';
+  const m = Math.round(s/60); if(m < 60) return `hace ${m} min`;
+  const h = Math.round(m/60); if(h < 48) return `hace ${h} h`;
+  return `hace ${Math.round(h/24)} días`;
+}
+function needsAttention(){ return BK.handle ? BK.status !== 'ok' : lsGet(DIRTY_KEY) > 0; }
+function updateBackupUI(){
+  const a = needsAttention();
+  ['#b-menu','#b-backup'].forEach(s=>{ const el = $(s); if(el) el.classList.toggle('attn', a); });
+  if($('#d-backup').open) renderBackupDialog();
+}
+function setStatus(s, err=''){ BK.status = s; BK.err = err; updateBackupUI(); }
+function markBackedUp(){ lsSet(LAST_KEY, Date.now()); lsDel(DIRTY_KEY); updateBackupUI(); }
+
+async function hasPerm(ask){
+  const h = BK.handle; if(!h) return false;
+  try{
+    let p = h.queryPermission ? await h.queryPermission({mode:'readwrite'}) : 'granted';
+    if(p === 'granted') return true;
+    if(!ask || !h.requestPermission) return false;
+    p = await h.requestPermission({mode:'readwrite'});
+    return p === 'granted';
+  }catch{ return false; }
+}
+async function buildSnapshot(){
+  return {app:'mi-revista', version:1, exported:new Date().toISOString(), categories:await dbAll('categories'), entries:(await dbAll('entries')).map(norm)};
+}
+async function writeBackup(ask){
+  if(!BK.handle) return false;
+  if(!(await hasPerm(ask))){ setStatus('perm'); return false; }
+  const snap = await buildSnapshot();
+  if(!snap.entries.length) return false;                       // nunca se sobrescribe el respaldo con una revista vacía
+  try{
+    const w = await BK.handle.createWritable();
+    await w.write(JSON.stringify(snap)); await w.close();
+  }catch(e){ setStatus('error', (e && e.name || 'Error') + (e && e.message ? ': ' + e.message : '')); return false; }
+  markBackedUp(); setStatus('ok'); return true;
+}
+const queueBackup = ask => (BK.chain = BK.chain.then(()=>writeBackup(ask)).catch(()=>false));
+function scheduleBackup(){ clearTimeout(BK.timer); BK.timer = setTimeout(()=>queueBackup(false), 1500); }
+function noteChange(){
+  if(booting) return;
+  if(!lsGet(DIRTY_KEY)) lsSet(DIRTY_KEY, Date.now());
+  updateBackupUI();
+  if(BK.handle) scheduleBackup();
+}
+function kickBackupPermission(){            // se llama dentro de un toque del usuario (p. ej. al guardar una entrada)
+  const h = BK.handle;
+  if(h && BK.status === 'perm' && h.requestPermission){
+    h.requestPermission({mode:'readwrite'}).then(p=>{ if(p === 'granted'){ BK.status = 'ok'; queueBackup(false); updateBackupUI(); } }).catch(()=>{});
+  }
+}
+document.addEventListener('visibilitychange', ()=>{       // al salir de la app, se envía lo pendiente enseguida
+  if(document.hidden && BK.handle && lsGet(DIRTY_KEY)){ clearTimeout(BK.timer); queueBackup(false); }
+});
+
+/* combinar datos de un respaldo con los actuales (gana lo más reciente; no duplica categorías) */
+const entTime = x => x.updated || x.created || 0;
+function countMissing(d){
+  const m = new Map(state.entries.map(e=>[e.id, e]));
+  return (d.entries||[]).filter(e=>e && e.id && (!m.has(e.id) || entTime(e) > entTime(m.get(e.id)))).length;
+}
+async function mergeData(d){
+  const cats = await dbAll('categories'), ents = await dbAll('entries');
+  const byId = new Set(cats.map(c=>c.id)), byName = new Map(cats.map(c=>[String(c.name).toLowerCase(), c.id]));
+  const map = {}; let added = 0, updated = 0;
+  for(const c of d.categories||[]){
+    if(!c || !c.id || !c.name) continue;
+    if(byId.has(c.id)) continue;
+    const same = byName.get(String(c.name).toLowerCase());
+    if(same){ map[c.id] = same; continue; }
+    await dbPut('categories', {order:0, emoji:'📁', ...c}); byId.add(c.id); byName.set(String(c.name).toLowerCase(), c.id);
+  }
+  const em = new Map(ents.map(e=>[e.id, e]));
+  for(const e of d.entries||[]){
+    if(!e || !e.id) continue;
+    const cur = em.get(e.id);
+    if(cur && entTime(e) <= entTime(cur)) continue;
+    await dbPut('entries', {title:'', tags:[], done:false, fav:false, created:Date.now(), ...e, catId: map[e.catId] || e.catId});
+    if(cur) updated++; else added++;
+  }
+  await load(); render(); return {added, updated};
+}
+
+/* elegir / vincular el archivo de respaldo */
+async function adoptHandle(h){
+  const prev = BK.handle; BK.handle = h;
+  if(!(await hasPerm(true))){ BK.handle = prev; toast('Sin permiso para escribir en ese archivo'); return false; }
+  let data = null;
+  try{
+    const txt = await (await h.getFile()).text();
+    if(txt.trim()){ data = JSON.parse(txt); if(!data || !Array.isArray(data.entries) || !Array.isArray(data.categories)) throw 0; }
+  }catch{ BK.handle = prev; toast('Ese archivo no parece un respaldo de Mi Revista: no lo toco'); return false; }
+  if(data){
+    const missing = countMissing(data);
+    if(missing > 0){
+      if(!confirm(`Ese archivo tiene ${missing} entrada(s) que no están en la app (o son más recientes). ¿Combinarlas con las que tienes ahora?`)){ BK.handle = prev; return false; }
+      await mergeData(data);
+    }
+  }
+  try{ await metaSet('backupHandle', h); }catch{ toast('No pude recordar el archivo en este navegador'); }
+  BK.handle = h; setStatus('ok');
+  const ok = await queueBackup(true);
+  toast(ok ? 'Respaldo automático activado ✔' : 'Archivo vinculado (se guardará cuando haya entradas)');
+  return true;
+}
+async function createBackupFile(){
+  try{ const h = await window.showSaveFilePicker({suggestedName:'mi-revista-respaldo.json', types:FILE_TYPES}); await adoptHandle(h); }
+  catch(e){ if(!e || e.name !== 'AbortError') toast('No pude crear el archivo: ' + ((e && (e.message || e.name)) || '')); }
+  renderBackupDialog();
+}
+async function useExistingBackup(){
+  try{ const [h] = await window.showOpenFilePicker({types:FILE_TYPES, multiple:false, mode:'readwrite'}); await adoptHandle(h); }
+  catch(e){ if(!e || e.name !== 'AbortError') toast('No pude abrir el archivo: ' + ((e && (e.message || e.name)) || '')); }
+  renderBackupDialog();
+}
+const canShareFiles = () => { try{ return !!(navigator.canShare && navigator.canShare({files:[new File(['{}'], 'a.json', {type:'application/json'})]})); }catch{ return false; } };
+async function shareBackup(){
+  const snap = await buildSnapshot();
+  const f = new File([JSON.stringify(snap)], 'mi-revista-respaldo.json', {type:'application/json'});
+  try{ await navigator.share({files:[f], title:'Respaldo de Mi Revista'}); markBackedUp(); toast('Copia compartida ✔'); }
+  catch(e){ if(!e || e.name !== 'AbortError') toast('No pude compartir la copia'); }
+}
+
+/* ventana de respaldo */
+function renderBackupDialog(){
+  const last = lsGet(LAST_KEY), dirty = lsGet(DIRTY_KEY), sup = fsSupported();
+  let h = '';
+  if(BK.handle){
+    const st = {ok:['ok','✅ Respaldo automático activo'], perm:['warn','⏸ Respaldo en pausa: falta tu permiso'], error:['bad','⚠ No se pudo escribir el respaldo']}[BK.status] || ['warn','Revisando…'];
+    h += `<div class="bk-state ${st[0]}"><b>${st[1]}</b><small>Archivo: ${esc(BK.handle.name || 'respaldo')} · Último respaldo: ${last ? ago(last) : '—'}${dirty ? ' · hay cambios pendientes' : ''}${BK.err ? '<br>' + esc(BK.err) : ''}</small></div>
+      <div class="ls-opts">${BK.status==='perm' ? '<button class="btn primary" data-bk="reactivate">Reactivar permiso</button>' : ''}<button class="btn" data-bk="now">Respaldar ahora</button><button class="btn danger" data-bk="off">Desactivar</button></div>`;
+  }else{
+    h += `<div class="bk-state ${dirty ? 'warn' : 'ok'}"><b>${sup ? 'Sin respaldo automático' : 'Respaldo manual'}</b><small>Último respaldo: ${last ? ago(last) : 'nunca'}${dirty ? ' · hay cambios sin respaldar' : ''}</small></div>`;
+    h += sup
+      ? `<p>Elige un archivo donde se guarde una copia <b>cada vez que cambies algo</b>. Escógelo en un lugar que no se borre al limpiar el historial, como <b>Google Drive</b> o tus Documentos.</p>
+         <div class="ls-opts"><button class="btn primary" data-bk="create">Crear archivo de respaldo</button><button class="btn" data-bk="existing">Usar uno que ya tengo</button></div>`
+      : `<p>Este navegador no permite guardar un archivo automáticamente. Usa los botones de abajo al terminar cada sesión.</p>`;
+  }
+  h += `<div class="ls-opts"><button class="btn" data-bk="download">⬇ Descargar copia</button>${canShareFiles() ? '<button class="btn" data-bk="share">📤 Compartir copia</button>' : ''}<button class="btn" data-bk="restore">⬆ Restaurar desde archivo</button></div>
+    <div class="ls-warn">🧹 <b>Al limpiar el historial en Chrome, desmarca «Cookies y datos de sitios».</b> Si lo dejas marcado, se borran las entradas de la app y solo se recuperan con una copia.<br><br>El respaldo refleja tu revista tal como está: si borras una entrada, también desaparece del archivo. Nunca se sobrescribe con una revista vacía.</div>`;
+  $('#bk-body').innerHTML = h;
+}
+$('#bk-body').addEventListener('click', async e=>{
+  const b = e.target.closest('[data-bk]'); if(!b) return;
+  const a = b.dataset.bk;
+  if(a === 'create') return createBackupFile();
+  if(a === 'existing') return useExistingBackup();
+  if(a === 'now' || a === 'reactivate'){
+    if(await hasPerm(true)){ BK.status = 'ok'; const ok = await queueBackup(false); toast(ok ? 'Respaldo guardado ✔' : 'No se pudo respaldar'); }
+    else toast('Sin permiso para escribir en el archivo');
+    return renderBackupDialog();
+  }
+  if(a === 'off'){ BK.handle = null; try{ await metaDel('backupHandle'); }catch{} setStatus('off'); return toast('Respaldo automático desactivado (el archivo sigue ahí)'); }
+  if(a === 'download') return $('#b-export').click();
+  if(a === 'share') return shareBackup();
+  if(a === 'restore'){ $('#d-backup').close(); return $('#b-import').click(); }
+});
+$('#b-backup').onclick = ()=>{ renderBackupDialog(); $('#d-backup').showModal(); };
+$('#bk-close').onclick = ()=>$('#d-backup').close();
+
+async function initBackup(){
+  try{
+    if(!lsGet(LAST_KEY) && state.entries.length && !lsGet(DIRTY_KEY)) lsSet(DIRTY_KEY, Date.now());   // ya tenías datos y nunca respaldaste
+    BK.handle = (await metaGet('backupHandle')) || null;
+    if(BK.handle){
+      if(!(await hasPerm(false))) BK.status = 'perm';
+      else{
+        try{ await BK.handle.getFile(); BK.status = 'ok'; if(lsGet(DIRTY_KEY)) queueBackup(false); }
+        catch(e){ BK.status = 'error'; BK.err = 'No encuentro el archivo de respaldo (' + (e && e.name || '') + ')'; }
+      }
+    }
+  }catch{}
+  booting = false; updateBackupUI();
+  setTimeout(()=>{ if(!state.entries.length && !BK.handle) toast('¿Perdiste datos? Abre 💾 Respaldo → «Usar uno que ya tengo»'); else if(needsAttention()) toast(BK.handle ? '💾 Respaldo en pausa: abre 💾 Respaldo para reactivarlo' : '💾 Tienes cambios sin respaldar'); }, 1500);
+}
+
 /* ---------- inicio ---------- */
 (async()=>{
   try{
-    db = await openDB(); await load(); render();
+    db = await openDB(); await load(); render(); await initBackup();
     navigator.storage?.persist?.();
   }catch(err){
     document.body.insertAdjacentHTML('afterbegin','<p style="padding:20px;color:#b91c1c">No se pudo abrir la base de datos del navegador. Prueba con otro navegador o fuera del modo privado.</p>');
