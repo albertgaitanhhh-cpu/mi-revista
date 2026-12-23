@@ -55,7 +55,9 @@ aside h4{margin:0 0 8px;font-size:.75rem;text-transform:uppercase;letter-spacing
 .grid{columns:260px;column-gap:18px}
 .card{break-inside:avoid;background:var(--paper);border:1px solid var(--line);border-radius:6px;margin:0 0 18px;overflow:hidden;box-shadow:var(--shadow);cursor:pointer;transition:transform .15s}
 .card:hover{transform:translateY(-2px)}
-.card .cover{width:100%;display:block;max-height:260px;object-fit:cover}
+.card .covbox{position:relative;width:100%;aspect-ratio:4/3;overflow:hidden;background:var(--line)}
+.card .covbox .bg{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);object-fit:cover;filter:blur(14px) brightness(.8);transform:translateZ(0)}
+.card .covbox .cover{position:relative;width:100%;height:100%;display:block;object-fit:contain}
 .card .body{padding:14px 16px 16px}
 .kicker{font-size:.72rem;text-transform:uppercase;letter-spacing:.12em;color:var(--accent);font-weight:700}
 .card h3{margin:4px 0 6px;font-size:1.25rem;line-height:1.2}
@@ -461,7 +463,7 @@ function render(){
     const c = catOf(e.catId);
     const cov = coverOf(e), ex = excerptOf(e), nl = countOf(e,'link'), ni = countOf(e,'image');
     return `<article class="card" data-open="${esc(e.id)}">
-      ${cov?`<img class="cover" loading="lazy" src="${esc(cov)}" alt="">`:''}
+      ${cov?`<div class="covbox"><img class="bg" loading="lazy" src="${esc(cov)}" alt="" aria-hidden="true"><img class="cover" loading="lazy" src="${esc(cov)}" alt=""></div>`:''}
       <div class="body">
         <div class="kicker">${esc(c.emoji)} ${esc(c.name)} ${e.fav?'⭐':''}</div>
         <h3>${esc(e.title||'(sin título)')}</h3>
